@@ -1,0 +1,556 @@
+```html
+<!DOCTYPE html>
+<html lang="th">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Blind Assistant</title>
+
+    <style>
+        * {
+            box-sizing: border-box;
+        }
+
+        body {
+            margin: 0;
+            font-family: Arial, sans-serif;
+            background: #f4f4f4;
+        }
+
+        .container {
+            max-width: 700px;
+            margin: 40px auto;
+            background: white;
+            border-radius: 15px;
+            padding: 25px;
+            box-shadow: 0 5px 20px rgba(0, 0, 0, 0.1);
+        }
+
+        h1 {
+            text-align: center;
+        }
+
+        #status {
+            text-align: center;
+            color: #666;
+            margin-bottom: 10px;
+        }
+
+        #chat {
+            height: 400px;
+            overflow-y: auto;
+            border: 1px solid #ddd;
+            border-radius: 10px;
+            padding: 15px;
+            margin-bottom: 15px;
+        }
+
+        .message {
+            margin: 10px 0;
+            padding: 10px;
+            border-radius: 8px;
+            word-wrap: break-word;
+        }
+
+        .user {
+            background: #e3f2fd;
+            text-align: right;
+        }
+
+        .ai {
+            background: #eeeeee;
+        }
+
+        .error {
+            background: #ffe5e5;
+        }
+
+        .input-area {
+            display: flex;
+            gap: 10px;
+        }
+
+        #messageInput {
+            flex: 1;
+            padding: 12px;
+            border: 1px solid #ccc;
+            border-radius: 8px;
+            font-size: 16px;
+        }
+
+        button {
+            padding: 12px 20px;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            background: #222;
+            color: white;
+        }
+
+        button:hover {
+            opacity: 0.8;
+        }
+
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+        }
+
+        #micButton {
+            min-width: 100px;
+        }
+    </style>
+</head>
+
+<body>
+
+<div class="container">
+
+    <h1>Blind Assistant</h1>
+
+    <div id="status">
+        พร้อมใช้งาน
+    </div>
+
+    <div id="chat"></div>
+
+    <div class="input-area">
+
+        <input
+            id="messageInput"
+            type="text"
+            placeholder="พิมพ์ข้อความ..."
+        >
+
+        <button id="sendButton">
+            ส่ง
+        </button>
+
+        <button id="micButton">
+            🎤 พูด
+        </button>
+
+    </div>
+
+</div>
+
+
+<script>
+
+// =====================================
+// ELEMENTS
+// =====================================
+
+const input = document.getElementById("messageInput");
+const sendButton = document.getElementById("sendButton");
+const micButton = document.getElementById("micButton");
+const status = document.getElementById("status");
+
+
+// =====================================
+// CHAT → GEMINI
+// =====================================
+
+async function sendMessage() {
+
+    const message = input.value.trim();
+
+    if (!message) {
+        return;
+    }
+
+    // แสดงข้อความของผู้ใช้
+    addMessage(
+        "คุณ",
+        message,
+        "user"
+    );
+
+    // ล้างช่องข้อความ
+    input.value = "";
+
+    // ปิดปุ่มระหว่างรอ
+    sendButton.disabled = true;
+    micButton.disabled = true;
+
+    status.textContent = "🤖 กำลังถาม Gemini...";
+
+    try {
+
+        const response = await fetch(
+            "/api/chat",
+            {
+                method: "POST",
+
+                headers: {
+                    "Content-Type": "application/json"
+                },
+
+                body: JSON.stringify({
+                    message: message
+                })
+            }
+        );
+
+        const data = await response.json();
+
+        console.log(
+            "Backend Response:",
+            data
+        );
+
+
+        if (data.success) {
+
+            // แสดงคำตอบ AI
+            addMessage(
+                "AI",
+                data.answer,
+                "ai"
+            );
+
+            // อ่านคำตอบ
+            status.textContent =
+                "🔊 กำลังอ่านคำตอบ...";
+
+            speakText(data.answer);
+
+        } else {
+
+            addMessage(
+                "AI",
+                "เกิดข้อผิดพลาด: " + data.error,
+                "error"
+            );
+
+            status.textContent =
+                "เกิดข้อผิดพลาด";
+        }
+
+    } catch (error) {
+
+        console.error(
+            "Chat Error:",
+            error
+        );
+
+        addMessage(
+            "AI",
+            "ไม่สามารถเชื่อมต่อ Backend ได้",
+            "error"
+        );
+
+        status.textContent =
+            "เชื่อมต่อ Backend ไม่ได้";
+
+    }
+
+    sendButton.disabled = false;
+    micButton.disabled = false;
+}
+
+
+// =====================================
+// แสดงข้อความ
+// =====================================
+
+function addMessage(
+    name,
+    message,
+    type
+) {
+
+    const chat =
+        document.getElementById("chat");
+
+    const div =
+        document.createElement("div");
+
+    div.className =
+        "message " + type;
+
+
+    const nameElement =
+        document.createElement("strong");
+
+    nameElement.textContent =
+        name + ": ";
+
+
+    const messageElement =
+        document.createElement("span");
+
+    messageElement.textContent =
+        message;
+
+
+    div.appendChild(nameElement);
+
+    div.appendChild(messageElement);
+
+    chat.appendChild(div);
+
+
+    chat.scrollTop =
+        chat.scrollHeight;
+}
+
+
+// =====================================
+// MICROPHONE
+// =====================================
+
+const SpeechRecognition =
+    window.SpeechRecognition ||
+    window.webkitSpeechRecognition;
+
+let recognition = null;
+
+
+if (SpeechRecognition) {
+
+    recognition =
+        new SpeechRecognition();
+
+    // ภาษาไทย
+    recognition.lang =
+        "th-TH";
+
+    // ฟังทีละประโยค
+    recognition.continuous =
+        false;
+
+    // เอาเฉพาะผลลัพธ์สุดท้าย
+    recognition.interimResults =
+        false;
+
+
+    // เริ่มฟัง
+    recognition.onstart =
+        function() {
+
+            status.textContent =
+                "🎤 กำลังฟัง...";
+
+            micButton.disabled =
+                true;
+        };
+
+
+    // ได้ข้อความจากเสียง
+    recognition.onresult =
+        function(event) {
+
+            const text =
+                event.results[0][0]
+                    .transcript;
+
+            input.value =
+                text;
+
+            status.textContent =
+                "รับเสียงแล้ว กำลังส่ง...";
+
+            // ส่งให้ Gemini
+            sendMessage();
+        };
+
+
+    // เกิดข้อผิดพลาด
+    recognition.onerror =
+        function(event) {
+
+            console.error(
+                "Microphone Error:",
+                event.error
+            );
+
+            if (event.error === "not-allowed") {
+
+                status.textContent =
+                    "❌ ไม่ได้รับอนุญาตให้ใช้ไมโครโฟน";
+
+            } else {
+
+                status.textContent =
+                    "❌ เกิดข้อผิดพลาดจากไมโครโฟน";
+            }
+
+            micButton.disabled =
+                false;
+        };
+
+
+    // หยุดฟัง
+    recognition.onend =
+        function() {
+
+            micButton.disabled =
+                false;
+        };
+
+} else {
+
+    console.log(
+        "Browser ไม่รองรับ Speech Recognition"
+    );
+
+    micButton.disabled =
+        true;
+
+    status.textContent =
+        "เบราว์เซอร์ไม่รองรับการพูด";
+}
+
+
+// =====================================
+// ปุ่มไมค์
+// =====================================
+
+micButton.addEventListener(
+    "click",
+    function() {
+
+        if (!recognition) {
+
+            alert(
+                "Browser นี้ไม่รองรับการรู้จำเสียง กรุณาใช้ Google Chrome"
+            );
+
+            return;
+        }
+
+
+        try {
+
+            recognition.start();
+
+        } catch (error) {
+
+            console.error(
+                "Recognition Start Error:",
+                error
+            );
+        }
+    }
+);
+
+
+// =====================================
+// ปุ่มส่ง
+// =====================================
+
+sendButton.addEventListener(
+    "click",
+    function() {
+
+        sendMessage();
+
+    }
+);
+
+
+// =====================================
+// กด Enter เพื่อส่ง
+// =====================================
+
+input.addEventListener(
+    "keydown",
+    function(event) {
+
+        if (event.key === "Enter") {
+
+            event.preventDefault();
+
+            sendMessage();
+        }
+
+    }
+);
+
+
+// =====================================
+// TEXT TO SPEECH
+// =====================================
+
+function speakText(text) {
+
+    if (!("speechSynthesis" in window)) {
+
+        console.error(
+            "Browser ไม่รองรับ Text-to-Speech"
+        );
+
+        return;
+    }
+
+
+    // หยุดเสียงเดิม
+    speechSynthesis.cancel();
+
+
+    const utterance =
+        new SpeechSynthesisUtterance(text);
+
+
+    // ภาษาไทย
+    utterance.lang =
+        "th-TH";
+
+
+    // ความเร็ว
+    utterance.rate =
+        0.95;
+
+
+    // ระดับเสียง
+    utterance.volume =
+        1.0;
+
+
+    // ระดับเสียงสูงต่ำ
+    utterance.pitch =
+        1.0;
+
+
+    utterance.onstart =
+        function() {
+
+            status.textContent =
+                "🔊 กำลังพูด...";
+        };
+
+
+    utterance.onend =
+        function() {
+
+            status.textContent =
+                "พร้อมใช้งาน";
+        };
+
+
+    utterance.onerror =
+        function(event) {
+
+            console.error(
+                "Speech Error:",
+                event
+            );
+
+            status.textContent =
+                "เกิดข้อผิดพลาดในการพูด";
+        };
+
+
+    speechSynthesis.speak(
+        utterance
+    );
+}
+
+</script>
+
+</body>
+</html>
+```
